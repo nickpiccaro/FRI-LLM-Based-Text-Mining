@@ -1,5 +1,7 @@
 """Prompt templates, target search terms, and Pydantic output schemas."""
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 from langchain_core.prompts import ChatPromptTemplate
 
@@ -109,6 +111,9 @@ DIAGNOSTIC_SUBCATEGORIES: list[str] = [
     "Histopathology",
 ]
 
+CLASSIFICATION_PROMPT_VERSION = "paper_classification_v1"
+CLASSIFICATION_SCHEMA_VERSION = "paper_classification_schema_v1"
+
 # ---------------------------------------------------------------------------
 # Pydantic output schemas
 # ---------------------------------------------------------------------------
@@ -170,9 +175,156 @@ class LocationCounts(BaseModel):
     )
 
 
+class PaperClassification(BaseModel):
+    """Compact paper-level eligibility and study-design classification."""
+
+    human_only: bool = Field(
+        description=(
+            "True if the paper's original study population is human-only. "
+            "False for animal-only, cadaver-only, in vitro-only, mixed "
+            "human/animal, or unclear populations."
+        ),
+    )
+    english_only: bool = Field(
+        description=(
+            "True if the article text is in English. False if the article is "
+            "primarily non-English or mixed-language in a way that prevents "
+            "English-only classification."
+        ),
+    )
+    date_in_range_2016_2025: bool = Field(
+        description=(
+            "True if the publication date is January 1, 2016 through "
+            "December 31, 2025 inclusive."
+        ),
+    )
+    include_for_counting: bool = Field(
+        description=(
+            "True only when human_only, english_only, and "
+            "date_in_range_2016_2025 are all true."
+        ),
+    )
+    publication_year: int | None = Field(
+        default=None,
+        description=(
+            "Best inferred publication year from the paper text or supplied "
+            "folder year."
+        ),
+    )
+    publication_date_text: str = Field(
+        description=(
+            "Shortest available publication date text, such as '2023', "
+            "'March 2023', or an empty string if not found."
+        ),
+    )
+    study_design_group: Literal["prospective", "retrospective", "other"] = Field(
+        description=(
+            "Broad study design group. Use prospective for prospective "
+            "clinical designs, retrospective for retrospective clinical "
+            "designs, and other for reviews, editorials, protocols, basic "
+            "science, bibliometrics, letters, or unclear designs."
+        ),
+    )
+    prospective_study: bool = Field(description="True for prospective studies.")
+    randomized_controlled_trial: bool = Field(
+        description="True for randomized controlled trials."
+    )
+    retrospective_study: bool = Field(
+        description="True for retrospective studies or retrospective cohorts."
+    )
+    case_report: bool = Field(
+        description="True for case reports or small case series."
+    )
+    basic_science: bool = Field(
+        description=(
+            "True for bench, laboratory, cadaver, animal, in vitro, or other "
+            "basic science work."
+        ),
+    )
+    systematic_review: bool = Field(
+        description="True for systematic reviews or meta-analyses."
+    )
+    narrative_review: bool = Field(
+        description="True for narrative, scoping, educational, or non-systematic reviews."
+    )
+    editorial: bool = Field(description="True for editorials or commentaries.")
+    letter_to_editor: bool = Field(
+        description="True for letters to the editor or correspondence."
+    )
+    study_protocol: bool = Field(
+        description="True for published protocols or trial protocol papers."
+    )
+    bibliometric_methodology: bool = Field(
+        description="True for bibliometric or methodology-focused papers."
+    )
+    in_vivo: bool = Field(
+        description=(
+            "True when the paper describes in vivo non-human or experimental "
+            "living-subject work. This is a study-type flag, not an inclusion "
+            "criterion by itself."
+        ),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Prompt templates
 # ---------------------------------------------------------------------------
+
+PAPER_CLASSIFICATION_PROMPT = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            "You are an expert orthopedic trauma and clinical epidemiology "
+            "reviewer screening full-text papers for a fracture-related "
+            "infection terminology project.\n\n"
+            "Return only the requested structured output. Do not include "
+            "rationales, citations, quoted evidence, or extra fields.\n\n"
+            "INCLUSION RULES:\n"
+            "- human_only is true only for human-only original clinical studies "
+            "or human-only clinical articles. It is false for animal-only, "
+            "cadaver-only, in vitro-only, bench/basic science, mixed "
+            "human/animal, or unclear populations.\n"
+            "- english_only is true only if the article text is English.\n"
+            "- date_in_range_2016_2025 is true only for publication dates from "
+            "January 1, 2016 through December 31, 2025 inclusive.\n"
+            "- include_for_counting must equal human_only AND english_only AND "
+            "date_in_range_2016_2025.\n\n"
+            "DATE RULES:\n"
+            "- Prefer the publication date or year stated in the paper text.\n"
+            "- If the text does not clearly state a publication year, use the "
+            "folder year supplied by the caller.\n"
+            "- publication_date_text should be the shortest text that supports "
+            "the inferred date, or an empty string if no date text is found.\n\n"
+            "STUDY DESIGN RULES:\n"
+            "- study_design_group must be exactly one of: prospective, "
+            "retrospective, other.\n"
+            "- Use prospective for prospective clinical studies and RCTs.\n"
+            "- Use retrospective for retrospective clinical cohorts, chart "
+            "reviews, retrospective case-control studies, and retrospective "
+            "case reports/case series.\n"
+            "- Use other for reviews, editorials, letters, protocols, basic "
+            "science, bibliometric/methodology papers, and unclear designs.\n"
+            "- Granular study type fields are multi-label booleans. Set every "
+            "applicable flag to true. For example, a retrospective case report "
+            "should have both retrospective_study and case_report true.\n"
+            "- randomized_controlled_trial should also imply "
+            "prospective_study=true unless the paper is only discussing an RCT "
+            "in a review or protocol.\n"
+            "- study_protocol is true for protocol papers even if the planned "
+            "study would later be prospective or randomized.\n"
+            "- in_vivo is for non-human or experimental living-subject work; it "
+            "does not make a paper human-only.\n\n"
+            "The text may have PDF extraction artifacts. Use the overall "
+            "content, title, abstract, methods, and publication metadata when "
+            "available.",
+        ),
+        (
+            "human",
+            "Folder year: {folder_year}\n\n"
+            "Paper text:\n{text}",
+        ),
+    ]
+)
 
 CONFIRMATORY_SUGGESTIVE_PROMPT = ChatPromptTemplate.from_messages(
     [

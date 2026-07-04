@@ -18,18 +18,19 @@ This is particularly useful for studying adherence to post-2018 FRI reporting fr
 1. Discovers PDFs from year subfolders (`FullTexts/<year>/*.pdf`).
 2. Extracts page text from each PDF.
 3. Removes trailing references/bibliography sections.
-4. Runs confirmatory vs suggestive/suspect term counting with infection-context constraints.
-5. Runs diagnostic subcategory counting (clinical, labs, imaging, microbiology, molecular, histopathology).
-6. Runs timing classification counting (acute/chronic and early/delayed/late).
-7. Runs location term counting (superficial/deep/organ-space).
-8. Saves one row per article to a CSV.
+4. Optionally classifies papers for eligibility and study type.
+5. Runs confirmatory vs suggestive/suspect term counting with infection-context constraints.
+6. Runs diagnostic subcategory counting (clinical, labs, imaging, microbiology, molecular, histopathology).
+7. Runs timing classification counting (acute/chronic and early/delayed/late).
+8. Runs location term counting (superficial/deep/organ-space).
+9. Saves one row per article to a CSV.
 
 ## Repository Files
 
 - `pipeline.py`: Main CLI and article-level orchestration.
-- `llm_counts.py`: LLM initialization, chain builders, invocation helpers.
+- `llm_counts.py`: LLM initialization, chain builders, classification/count invocation helpers.
 - `prompts.py`: Term dictionaries, prompt templates, structured output schemas.
-- `pdf_io.py`: PDF reading, references stripping, chunk helper, PDF discovery.
+- `pdf_io.py`: PDF reading, references stripping, text caching, chunk helper, PDF discovery.
 
 ## Input Folder Setup
 
@@ -54,8 +55,9 @@ FRI LLM Based Text Mining/
 
 Notes:
 
-- `discover_pdfs()` currently scans years `2017` through `2025` by default.
+- `discover_pdfs()` currently scans years `2016` through `2025` by default.
 - Year folders outside that range will be ignored unless you update `pdf_io.py`.
+- In the parent `FRI Terminology` workspace, the typical input root is `..\FullTexts`.
 
 ## Environment Setup
 
@@ -106,16 +108,34 @@ OPENAI_API_KEY=your_openai_api_key_here
 
 ## Running The Pipeline
 
-Basic run:
+Classify papers for eligibility and study type:
 
 ```bash
-python pipeline.py --input-root FullTexts --output fri_llm.csv
+python pipeline.py classify --input-root ..\FullTexts --output ..\results\classification\paper_classification.csv
 ```
 
-Test run on first 5 PDFs:
+Run counts on all PDFs:
 
 ```bash
-python pipeline.py --input-root FullTexts --output fri_llm_test.csv --limit 5
+python pipeline.py count --input-root ..\FullTexts --output ..\results\llm_counts\fri_llm.csv
+```
+
+Run counts only on papers included by the classification CSV:
+
+```bash
+python pipeline.py count --input-root ..\FullTexts --classification-csv ..\results\classification\paper_classification.csv --output ..\results\llm_counts\fri_llm_filtered.csv
+```
+
+Run counts only on prospective randomized controlled trials:
+
+```bash
+python pipeline.py count --input-root ..\FullTexts --classification-csv ..\results\classification\paper_classification.csv --require-flag prospective_study --require-flag randomized_controlled_trial --output ..\results\llm_counts\fri_llm_prospective_rct.csv
+```
+
+Test run on the first 5 PDFs:
+
+```bash
+python pipeline.py classify --input-root ..\FullTexts --output paper_classification_test.csv --limit 5
 ```
 
 CLI arguments:
@@ -123,8 +143,37 @@ CLI arguments:
 - `--input-root`: Root directory containing year subfolders of PDFs.
 - `--output`: Output CSV file path.
 - `--limit`: Optional number of PDFs to process for quick testing.
+- `--cache-root`: Cache folder, default `.cache`.
+- `--refresh-cache`: Recompute cached text and classification results.
+- `--year-start` / `--year-end`: Year folder range to scan.
+- `--classification-csv`: Optional classification CSV used to filter count runs.
+- `--require-flag`: Optional repeatable study-type flag filter for count runs.
 
 ## Output Columns
+
+Classification CSV columns:
+
+- `Year`
+- `File`
+- `human_only`
+- `english_only`
+- `date_in_range_2016_2025`
+- `include_for_counting`
+- `publication_year`
+- `publication_date_text`
+- `study_design_group`
+- `prospective_study`
+- `randomized_controlled_trial`
+- `retrospective_study`
+- `case_report`
+- `basic_science`
+- `systematic_review`
+- `narrative_review`
+- `editorial`
+- `letter_to_editor`
+- `study_protocol`
+- `bibliometric_methodology`
+- `in_vivo`
 
 The CSV contains one row per PDF with these fields:
 
@@ -156,6 +205,23 @@ The prompts in `prompts.py` are written to reduce false positive context matches
 
 This design is especially relevant to your use case where words like `confirmatory`, `suggestive`, or `confirmed` are often used in non-infection contexts.
 
+## Caching
+
+The pipeline uses local disk caching to reduce repeated work:
+
+- `.cache/text/`: stripped full text extracted from PDFs. Classification and counting both reuse this.
+- `.cache/classification/`: structured paper classification results keyed by PDF identity, model, prompt version, schema version, and extracted text cache key.
+
+Provider prompt caching is left passive and portable. The prompts put stable instructions first and paper text last so providers such as OpenAI can use automatic prefix caching where available.
+
+To inspect provider-side cache usage for live LLM calls, set:
+
+```powershell
+$env:FRI_CACHE_DEBUG = "1"
+```
+
+When enabled, the pipeline prints LangChain usage metadata to stderr. For OpenAI, look for cached token details such as `cached_tokens` in the printed usage data. This does not change outputs; it only makes cache telemetry visible.
+
 ## Customization
 
 Common edits for new studies:
@@ -164,6 +230,7 @@ Common edits for new studies:
 - Refine subcategory descriptions in `SUBCATEGORY_DESCRIPTIONS`.
 - Modify prompt instructions to tighten or relax context requirements.
 - Add/remove output categories by updating `TARGET_TERMS`, prompt schema classes, count helper functions, and `CSV_COLUMNS` in `pipeline.py`.
+- Add/remove classification flags by updating `PaperClassification`, `PAPER_CLASSIFICATION_PROMPT`, `CLASSIFICATION_COLUMNS`, and cache schema/prompt versions.
 - Adjust year scan range in `discover_pdfs()` (`pdf_io.py`).
 
 ## Generalizability Beyond FRI

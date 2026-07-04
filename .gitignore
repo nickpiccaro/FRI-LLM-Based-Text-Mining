@@ -9,6 +9,9 @@ __pycache__/
 .venv/
 venv/
 
+# Local caches
+.cache/
+
 # Local environment/config
 .env
 *.env
