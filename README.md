@@ -155,7 +155,7 @@ Classification CSV columns:
 
 - `Year`
 - `File`
-- `human_only`
+- `human_studies`
 - `english_only`
 - `date_in_range_2016_2025`
 - `include_for_counting`
@@ -174,6 +174,8 @@ Classification CSV columns:
 - `study_protocol`
 - `bibliometric_methodology`
 - `in_vivo`
+
+The `human_studies` field is categorical, not true/false. It can be `human_clinical`, `human_review_or_guidance`, `human_biological_or_lab`, `human_cadaveric`, `translational_mixed`, `animal_or_veterinary_only`, `unclear_but_human_applicable`, or `unclear_not_enough_context`. Count inclusion excludes only `animal_or_veterinary_only` and `unclear_not_enough_context`, assuming the English and date checks pass.
 
 The CSV contains one row per PDF with these fields:
 

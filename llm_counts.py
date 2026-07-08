@@ -21,6 +21,7 @@ from prompts import (
     DIAGNOSTIC_SUBCATEGORY_PROMPT,
     TIMING_PROMPT,
     LOCATION_PROMPT,
+    HUMAN_STUDIES_EXCLUDED_FOR_COUNTING,
 )
 
 load_dotenv()
@@ -108,7 +109,7 @@ def build_location_chain(llm):
 
 
 CLASSIFICATION_DEFAULTS = {
-    "human_only": False,
+    "human_studies": "unclear_not_enough_context",
     "english_only": False,
     "date_in_range_2016_2025": False,
     "include_for_counting": False,
@@ -128,6 +129,14 @@ CLASSIFICATION_DEFAULTS = {
     "bibliometric_methodology": False,
     "in_vivo": False,
 }
+
+
+def is_human_studies_included(value: object) -> bool:
+    """Return whether a human_studies category is eligible for counting."""
+    if isinstance(value, bool):
+        return value
+    category = str(value or "").strip()
+    return bool(category) and category not in HUMAN_STUDIES_EXCLUDED_FOR_COUNTING
 
 
 def _build_other_sections(*exclude_keys: str) -> str:
@@ -243,7 +252,7 @@ def classify_paper(
         data["date_in_range_2016_2025"] = 2016 <= year <= 2025
 
     data["include_for_counting"] = bool(
-        data.get("human_only")
+        is_human_studies_included(data.get("human_studies"))
         and data.get("english_only")
         and data.get("date_in_range_2016_2025")
     )

@@ -23,19 +23,35 @@ It returns structured fields only, without rationale text.
 
 The model checks whether the paper is:
 
-- `human_only`
+- `human_studies`
 - `english_only`
 - `date_in_range_2016_2025`
+
+`human_studies` is a categorical field selected by the same classification prompt. It can be:
+
+- `human_clinical`
+- `human_review_or_guidance`
+- `human_biological_or_lab`
+- `human_cadaveric`
+- `translational_mixed`
+- `animal_or_veterinary_only`
+- `unclear_but_human_applicable`
+- `unclear_not_enough_context`
+
+Human-applicable categories include clinical studies, human-focused reviews/guidelines, human samples or cell lines, cadaveric human studies, and mixed/translational papers framed around human FRI diagnosis, treatment, classification, or patient care. The main exclusion category is `animal_or_veterinary_only`.
 
 The date rule is January 1, 2016 through December 31, 2025, inclusive.
 
 The pipeline then calculates:
 
 ```text
-include_for_counting = human_only AND english_only AND date_in_range_2016_2025
+include_for_counting =
+    human_studies NOT IN {animal_or_veterinary_only, unclear_not_enough_context}
+    AND english_only
+    AND date_in_range_2016_2025
 ```
 
-This makes inclusion conservative and reproducible.
+This makes inclusion reproducible while avoiding exclusion of mixed or translational papers that are still relevant to human FRI.
 
 ### Date Extraction
 
@@ -169,7 +185,7 @@ If a count prompt fails, that count defaults to zero.
 If classification fails, the paper defaults to not included:
 
 ```text
-human_only = False
+human_studies = unclear_not_enough_context
 english_only = False
 date_in_range_2016_2025 = False
 include_for_counting = False

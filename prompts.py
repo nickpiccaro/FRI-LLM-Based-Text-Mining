@@ -111,8 +111,13 @@ DIAGNOSTIC_SUBCATEGORIES: list[str] = [
     "Histopathology",
 ]
 
-CLASSIFICATION_PROMPT_VERSION = "paper_classification_v1"
-CLASSIFICATION_SCHEMA_VERSION = "paper_classification_schema_v1"
+CLASSIFICATION_PROMPT_VERSION = "paper_classification_v3"
+CLASSIFICATION_SCHEMA_VERSION = "paper_classification_schema_v3"
+
+HUMAN_STUDIES_EXCLUDED_FOR_COUNTING = {
+    "animal_or_veterinary_only",
+    "unclear_not_enough_context",
+}
 
 # ---------------------------------------------------------------------------
 # Pydantic output schemas
@@ -178,11 +183,30 @@ class LocationCounts(BaseModel):
 class PaperClassification(BaseModel):
     """Compact paper-level eligibility and study-design classification."""
 
-    human_only: bool = Field(
+    human_studies: Literal[
+        "human_clinical",
+        "human_review_or_guidance",
+        "human_biological_or_lab",
+        "human_cadaveric",
+        "translational_mixed",
+        "animal_or_veterinary_only",
+        "unclear_but_human_applicable",
+        "unclear_not_enough_context",
+    ] = Field(
         description=(
-            "True if the paper's original study population is human-only. "
-            "False for animal-only, cadaver-only, in vitro-only, mixed "
-            "human/animal, or unclear populations."
+            "Categorical human-study/applicability tag. Use human_clinical "
+            "for original human patient studies; human_review_or_guidance for "
+            "human-focused reviews, guidelines, protocols, editorials, "
+            "methods, or bibliometrics; human_biological_or_lab for human "
+            "samples, isolates, specimens, tissue, data, or cell lines; "
+            "human_cadaveric for cadaveric human work; translational_mixed "
+            "for mixed human/non-human or animal-model evidence applied to "
+            "human FRI; animal_or_veterinary_only only for animal-only or "
+            "veterinary-only work with no human FRI applicability; "
+            "unclear_but_human_applicable when the population is unclear but "
+            "the paper is framed around human FRI or clinical orthopedic "
+            "trauma care; unclear_not_enough_context only when human "
+            "applicability cannot be inferred."
         ),
     )
     english_only: bool = Field(
@@ -200,8 +224,9 @@ class PaperClassification(BaseModel):
     )
     include_for_counting: bool = Field(
         description=(
-            "True only when human_only, english_only, and "
-            "date_in_range_2016_2025 are all true."
+            "True only when human_studies is neither animal_or_veterinary_only "
+            "nor unclear_not_enough_context, and english_only and "
+            "date_in_range_2016_2025 are true."
         ),
     )
     publication_year: int | None = Field(
@@ -280,15 +305,40 @@ PAPER_CLASSIFICATION_PROMPT = ChatPromptTemplate.from_messages(
             "Return only the requested structured output. Do not include "
             "rationales, citations, quoted evidence, or extra fields.\n\n"
             "INCLUSION RULES:\n"
-            "- human_only is true only for human-only original clinical studies "
-            "or human-only clinical articles. It is false for animal-only, "
-            "cadaver-only, in vitro-only, bench/basic science, mixed "
-            "human/animal, or unclear populations.\n"
+            "- human_studies is one categorical field, not eight separate "
+            "prompts. Select exactly one tag from the schema based on the "
+            "paper's main population and human applicability.\n"
+            "- Use human_clinical for original studies of human patients, "
+            "including prospective studies, retrospective cohorts, RCTs, "
+            "case-control studies, case reports, and case series.\n"
+            "- Use human_review_or_guidance for reviews, systematic reviews, "
+            "guidelines, consensus statements, editorials, letters, protocols, "
+            "bibliometric/methodology papers, or educational articles about "
+            "human FRI care.\n"
+            "- Use human_biological_or_lab for bench, laboratory, in vitro, "
+            "or basic-science papers using human tissue, clinical specimens, "
+            "isolates, implants, data, or human cell lines.\n"
+            "- Use human_cadaveric for human cadaveric studies relevant to "
+            "orthopedic trauma, implants, infection, anatomy, or FRI.\n"
+            "- Use translational_mixed for mixed human/animal, animal-model, "
+            "or non-human in vivo work when the findings are framed as "
+            "supporting human FRI diagnosis, classification, prevention, "
+            "treatment, or patient care.\n"
+            "- Use animal_or_veterinary_only only when the paper is clearly "
+            "animal-only or veterinary-only with no human FRI applicability.\n"
+            "- Use unclear_but_human_applicable when the population is not "
+            "perfectly clear, but the paper is framed around human "
+            "fracture-related infection, orthopedic trauma, clinical "
+            "diagnosis, treatment, or patient care.\n"
+            "- Use unclear_not_enough_context only when there is not enough "
+            "information to infer human applicability.\n"
             "- english_only is true only if the article text is English.\n"
             "- date_in_range_2016_2025 is true only for publication dates from "
             "January 1, 2016 through December 31, 2025 inclusive.\n"
-            "- include_for_counting must equal human_only AND english_only AND "
-            "date_in_range_2016_2025.\n\n"
+            "- include_for_counting must be true when human_studies is any "
+            "category except animal_or_veterinary_only or "
+            "unclear_not_enough_context, and english_only and "
+            "date_in_range_2016_2025 are true.\n\n"
             "DATE RULES:\n"
             "- Prefer the publication date or year stated in the paper text.\n"
             "- If the text does not clearly state a publication year, use the "
@@ -312,8 +362,9 @@ PAPER_CLASSIFICATION_PROMPT = ChatPromptTemplate.from_messages(
             "in a review or protocol.\n"
             "- study_protocol is true for protocol papers even if the planned "
             "study would later be prospective or randomized.\n"
-            "- in_vivo is for non-human or experimental living-subject work; it "
-            "does not make a paper human-only.\n\n"
+            "- in_vivo is for non-human or experimental living-subject work. "
+            "It is independent from inclusion and does not by itself exclude "
+            "a paper from counting.\n\n"
             "The text may have PDF extraction artifacts. Use the overall "
             "content, title, abstract, methods, and publication metadata when "
             "available.",

@@ -25,6 +25,7 @@ from llm_counts import (
     CLASSIFICATION_DEFAULTS,
     get_llm,
     get_model_config,
+    is_human_studies_included,
     build_paper_classification_chain,
     build_confirmatory_suggestive_chain,
     build_diagnostic_subcategory_chain,
@@ -68,7 +69,7 @@ CSV_COLUMNS = [
 CLASSIFICATION_COLUMNS = [
     "Year",
     "File",
-    "human_only",
+    "human_studies",
     "english_only",
     "date_in_range_2016_2025",
     "include_for_counting",
@@ -152,7 +153,7 @@ def _normalize_classification(data: dict, folder_year: int) -> dict:
         normalized["date_in_range_2016_2025"] = 2016 <= year <= 2025
 
     normalized["include_for_counting"] = bool(
-        normalized.get("human_only")
+        is_human_studies_included(normalized.get("human_studies"))
         and normalized.get("english_only")
         and normalized.get("date_in_range_2016_2025")
     )
